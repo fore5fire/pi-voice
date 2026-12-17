@@ -32,6 +32,16 @@ export type TranscriptionLanguage = string;
 
 export type TranscribeFileExposure = "direct" | "deferred";
 
+/** Optional slower, higher-quality final pass after the streaming preview. */
+export type FinalModelSettings = {
+  type: "openai-audio";
+  /** OpenAI-compatible base URL, e.g. https://host/v1 */
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  timeoutMs?: number;
+};
+
 export type TranscribeSettings = {
   version: 1;
   backend: { type: "transcribe-cpp" };
@@ -51,6 +61,8 @@ export type TranscribeSettings = {
     id: string;
     path: string;
   };
+  /** Optional remote model used for the final transcript instead of the streaming model. */
+  finalModel?: FinalModelSettings;
 };
 
 type SettingsReadResult = {
@@ -123,6 +135,22 @@ export function transcriptionLanguageForModel(
   return defaultTranscriptionLanguage(model, preferredLanguages);
 }
 
+function validateFinalModel(value: unknown): FinalModelSettings | undefined {
+  if (!isObject(value) || value.type !== "openai-audio") return undefined;
+  if (typeof value.baseUrl !== "string" || !value.baseUrl.trim()) return undefined;
+  if (typeof value.model !== "string" || !value.model.trim()) return undefined;
+  const timeoutMs = typeof value.timeoutMs === "number" && Number.isFinite(value.timeoutMs) && value.timeoutMs > 0
+    ? value.timeoutMs
+    : undefined;
+  return {
+    type: "openai-audio",
+    baseUrl: value.baseUrl.trim(),
+    model: value.model.trim(),
+    ...(typeof value.apiKey === "string" && value.apiKey.trim() ? { apiKey: value.apiKey.trim() } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+  };
+}
+
 function validateSettings(value: unknown): TranscribeSettings | undefined {
   if (!isObject(value) || value.version !== SETTINGS_VERSION) return undefined;
   if (!isObject(value.backend) || value.backend.type !== "transcribe-cpp") return undefined;
@@ -138,6 +166,7 @@ function validateSettings(value: unknown): TranscribeSettings | undefined {
   const preferredLanguages = normalizeLanguages(value.preferredLanguages);
   const microphone = validateMicrophone(value.microphone);
   if (!preferredLanguages || !microphone) return undefined;
+  const finalModel = validateFinalModel(value.finalModel);
 
   return {
     version: SETTINGS_VERSION,
@@ -159,6 +188,7 @@ function validateSettings(value: unknown): TranscribeSettings | undefined {
       id: value.model.id,
       path: value.model.path,
     },
+    ...(finalModel ? { finalModel } : {}),
   };
 }
 
@@ -223,6 +253,7 @@ type ModelSettingsOptions = {
   voiceActivityDetection?: boolean;
   longformChunking?: boolean;
   transcribeFileExposure?: TranscribeFileExposure;
+  finalModel?: FinalModelSettings;
 };
 
 export function settingsForModel(
@@ -251,6 +282,7 @@ export function settingsForModel(
     longformChunking: options.longformChunking ?? true,
     transcribeFileExposure: options.transcribeFileExposure ?? "direct",
     model: { source: "catalog", id: modelId, path: modelPath },
+    ...(options.finalModel ? { finalModel: options.finalModel } : {}),
   };
 }
 

@@ -1,12 +1,12 @@
 {
   "name": "@earendil-works/pi-voice",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local speech-to-text for Pi",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/earendil-works/pi-voice.git"
+    "url": "git+https://github.com/fore5fire/pi-voice.git"
   },
   "homepage": "https://github.com/earendil-works/pi-voice#readme",
   "bugs": {

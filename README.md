@@ -6,17 +6,13 @@ Press a keyboard shortcut, talk, and the resulting transcript will be put direct
 
 ## Install
 
-Install the npm package:
+This fork lives at [fore5fire/pi-voice](https://github.com/fore5fire/pi-voice) and adds Claude Code-style hold-Space dictation, live previews, and an optional high-quality final transcription model.
 
 ```bash
-pi install npm:@earendil-works/pi-voice
+pi install git:github.com/fore5fire/pi-voice
 ```
 
-If you prefer being on the development tip, you can install from GitHub:
-
-```bash
-pi install ssh://git@github.com/earendil-works/pi-voice
-```
+Upstream npm package installation remains available with `pi install npm:@earendil-works/pi-voice` (without the fork additions below).
 
 ## Usage
 
@@ -28,6 +24,42 @@ The extension registers:
 - `/voice-settings` for preferred languages, model, transcription language, microphone, and shortcut settings.
 
 `/transcribe` remains available as a compatibility alias for `/voice-settings`.
+
+## Fork additions
+
+### Hold-Space push-to-talk
+
+`/hold-to-talk` toggles hold-to-talk mode (saved in `~/.pi/agent/hold-to-talk.json`).
+
+- **Tap `Space`** normally — it types a space immediately, no delay.
+- **Hold `Space`** past the ~300 ms warmup, speak, and **release** to stop and transcribe. The space inserted on keydown is removed once the hold is recognized.
+- Auto-repeat events while held are swallowed so dictation does not insert a run of spaces.
+- Requires Kitty keyboard protocol release events (Ghostty, Kitty, WezTerm, foot, …).
+
+```text
+/hold-to-talk          # toggle
+/hold-to-talk on|off   # set
+/hold-to-talk status   # show protocol/mode
+```
+
+### Live preview
+
+While listening, streaming models (such as the default Parakeet Unified EN) show a dim live transcript below the recording meter widget. The final transcript is committed from the stream or batch path on release.
+
+### High-quality final model
+
+Add a `finalModel` block to `~/.pi/agent/pi-voice.json` to send the finished recording to a slower, higher-accuracy OpenAI-compatible audio transcription endpoint after the local streaming preview:
+
+```json
+"finalModel": {
+  "type": "openai-audio",
+  "baseUrl": "https://speaches.tail258d76.ts.net/v1",
+  "model": "Systran/faster-whisper-large-v3",
+  "timeoutMs": 60000
+}
+```
+
+`apiKey` is optional. The local streaming model still provides the live preview (and the fallback if the remote endpoint fails); the remote model provides the final text. The key is preserved when `/voice-settings` changes the local model.
 
 ## Upgrading from pi-transcribe
 
@@ -83,7 +115,7 @@ Applies on the next start or `/reload`. Scripts find it with `searchTools()` whe
 To develop or run it from a checkout:
 
 ```bash
-git clone git@github.com:earendil-works/pi-voice.git
+git clone git@github.com:fore5fire/pi-voice.git
 cd pi-voice
 npm install --ignore-scripts
 pi -e .

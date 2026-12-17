@@ -316,6 +316,33 @@ test("a stream releases the model before the next batch run", async () => {
   await service.shutdown();
 });
 
+test("streaming dictation emits live partial hypotheses while listening", async () => {
+  let fed = 0;
+  const service = createTestService({
+    async startStream() {
+      return createTestStream({
+        async feed() { fed += 1; },
+        partialText() {
+          if (fed === 0) return undefined;
+          if (fed === 1) return { text: "hello", committed: "", tentative: "hello" };
+          return { text: "hello world", committed: "hello", tentative: " world" };
+        },
+        async finalize() { return "hello world"; },
+      });
+    },
+  });
+  const partials: string[] = [];
+  const reservation = service.reserveDictation(settings("model-a"), (partial) => {
+    partials.push(partial.text);
+  });
+  await reservation.ready;
+  reservation.feed(pcm(1));
+  reservation.feed(pcm(2));
+  assert.equal(await text(reservation.submit(pcm(3))), "hello world");
+  assert.deepEqual(partials, ["hello", "hello world"]);
+  await service.shutdown();
+});
+
 for (const failurePoint of ["feed", "finalize"] as const) {
   test(`a ${failurePoint} failure resets the stream before batch fallback`, async () => {
     const events: string[] = [];

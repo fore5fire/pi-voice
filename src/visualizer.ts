@@ -211,6 +211,7 @@ export class RecordingMeter {
   private startedAt = 0;
   private nextPaintAt = 0;
   private lastLine: string | undefined;
+  private preview: string | undefined;
   private ctx: ExtensionContext | undefined;
   private modelState: MeterModelState = "loading";
   private microphoneStopped = false;
@@ -224,6 +225,7 @@ export class RecordingMeter {
     this.analyzer.reset();
     this.nextPaintAt = 0;
     this.lastLine = undefined;
+    this.preview = undefined;
     this.modelState = "loading";
     this.microphoneStopped = false;
     this.paint();
@@ -244,12 +246,25 @@ export class RecordingMeter {
     this.paint();
   }
 
+  /** Live hypothesis shown dimmed under the meter while speaking. */
+  setPreview(text: string): void {
+    const next = clipPreview(text);
+    if (next === this.preview) return;
+    this.preview = next;
+    if (!this.ctx) return;
+    const now = Date.now();
+    if (now < this.nextPaintAt) return;
+    this.nextPaintAt = now + METER_UPDATE_MS;
+    this.paint();
+  }
+
   stop(options?: { clearWidget?: boolean }): void {
     // Callers transitioning to another status on the same slot pass
     // clearWidget: false so the widget area never collapses between states.
     if (options?.clearWidget !== false) this.ctx?.ui.setWidget(WIDGET_KEY, undefined);
     this.ctx = undefined;
     this.lastLine = undefined;
+    this.preview = undefined;
     this.hints = undefined;
   }
 
@@ -264,8 +279,18 @@ export class RecordingMeter {
       microphoneStopped: this.microphoneStopped,
       hints: this.hints,
     });
-    if (line === this.lastLine) return;
-    this.lastLine = line;
-    ctx.ui.setWidget(WIDGET_KEY, [line]);
+    const lines = [line];
+    if (this.preview) lines.push(ctx.ui.theme.fg("dim", this.preview));
+    const rendered = lines.join("\n");
+    if (rendered === this.lastLine) return;
+    this.lastLine = rendered;
+    ctx.ui.setWidget(WIDGET_KEY, lines);
   }
+}
+
+function clipPreview(text: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  const max = 240;
+  if (normalized.length <= max) return normalized;
+  return `…${normalized.slice(-(max - 1))}`;
 }

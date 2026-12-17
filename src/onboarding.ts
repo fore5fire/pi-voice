@@ -22,6 +22,7 @@ import {
   settingsWithPreferredLanguages,
   writeSettings,
   type ChineseOutput,
+  type FinalModelSettings,
   type MicrophoneSetting,
   type TranscribeFileExposure,
   type TranscribeSettings,
@@ -59,6 +60,7 @@ type ModelSelectionOptions = {
   voiceActivityDetection?: boolean;
   longformChunking?: boolean;
   transcribeFileExposure?: TranscribeFileExposure;
+  finalModel?: FinalModelSettings;
   /** Persists language changes made before this flow activates a model. */
   onPreferredLanguagesChange?: (languages: string[]) => Promise<void>;
   postActivation?: CatalogModelPostActivation;
@@ -86,6 +88,7 @@ export async function runModelSelection(
       voiceActivityDetection: configured?.voiceActivityDetection ?? options.voiceActivityDetection,
       longformChunking: configured?.longformChunking ?? options.longformChunking,
       transcribeFileExposure: configured?.transcribeFileExposure ?? options.transcribeFileExposure,
+      finalModel: configured?.finalModel ?? options.finalModel,
     }),
     (settings) => {
       configured = settings;
@@ -217,6 +220,7 @@ export async function changeOnboardingModel(
       voiceActivityDetection: current.voiceActivityDetection,
       longformChunking: current.longformChunking,
       transcribeFileExposure: current.transcribeFileExposure,
+      finalModel: current.finalModel,
     }),
     (settings) => {
       chosen = settings;
@@ -268,6 +272,7 @@ export async function runOnboarding(
   ctx: ExtensionContext,
   shortcut: string,
   transcribeFileExposure?: TranscribeFileExposure,
+  finalModel?: FinalModelSettings,
 ): Promise<TranscribeSettings | undefined> {
   if (!requireTui(ctx)) return undefined;
 
@@ -286,7 +291,7 @@ export async function runOnboarding(
     // the real wait on this machine.
     const picks = recommendModels(CATALOG_MODELS, languages);
     const { activate, waitForCommits } = createSettingsActivation(
-      () => ({ shortcut, preferredLanguages: languages, transcribeFileExposure }),
+      () => ({ shortcut, preferredLanguages: languages, transcribeFileExposure, finalModel }),
       (settings) => {
         configured = settings;
       },

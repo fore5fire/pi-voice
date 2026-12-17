@@ -5,6 +5,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { existsSync } from "node:fs";
 import { registerFileTranscriptionTool } from "./file-transcription.js";
+import { registerHoldToTalk } from "./hold-to-talk.js";
 import {
   claimLegacyGitNotice,
   findLegacyGitInstall,
@@ -124,6 +125,21 @@ export default function piVoice(pi: ExtensionAPI): void {
   pi.registerCommand("transcribe", {
     description: "Open Pi Voice settings (alias for /voice-settings)",
     handler: openSettings,
+  });
+
+  registerHoldToTalk(pi, {
+    startCapture: async (ctx) => {
+      markKeyPress();
+      const release = watchEventLoop();
+      try {
+        await (await loadRuntime()).startCapture(ctx);
+      } finally {
+        release();
+      }
+    },
+    stopCapture: async (ctx) => {
+      await (await loadRuntime()).stopCapture(ctx);
+    },
   });
 
   if (process.env.PI_VOICE_DEBUG === "1") {

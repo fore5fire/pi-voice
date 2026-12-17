@@ -18,12 +18,23 @@ export type TranscriptionOptions = {
   chineseEnabled?: boolean;
 };
 
+export type PartialTranscript = {
+  /** Raw model hypothesis, including any tentative suffix. */
+  text: string;
+  /** Append-only, stable prefix. */
+  committed: string;
+  /** Volatile suffix. */
+  tentative: string;
+};
+
 export type DictationStream = {
   /** `probs` are the chunk's Silero frame probabilities, when the take has them. */
   feed(chunk: Float32Array, probs?: readonly number[]): Promise<void>;
   /** `audio` is the whole take, for a stream that checks it saw all of it. */
   finalize(audio?: Float32Array): Promise<string>;
   reset(): void;
+  /** Latest live hypothesis, when the backend exposes streaming text. */
+  partialText?(): PartialTranscript | undefined;
 };
 
 function validateLanguage(
@@ -66,6 +77,16 @@ class TranscribeCppDictationStream implements DictationStream {
   async feed(chunk: Float32Array): Promise<void> {
     if (this.closed) throw new Error("Dictation stream is closed");
     await this.stream.feed(chunk);
+  }
+
+  partialText(): PartialTranscript | undefined {
+    if (this.closed) return undefined;
+    const text = this.stream.text;
+    return {
+      text: text.full,
+      committed: text.committed,
+      tentative: text.tentative,
+    };
   }
 
   async finalize(): Promise<string> {

@@ -1,7 +1,9 @@
 import { CAPTURE_SAMPLE_RATE } from "./audio-constants.js";
+import { transcribeWithFinalModel } from "./final-model.js";
 import { describeError, log, logStep, sinceKeyPress } from "./log.js";
 import { PcmChunker } from "./pcm-chunker.js";
 import type { MicrophoneSetting, TranscribeSettings } from "./settings.js";
+import type { PartialTranscript } from "./transcription.js";
 import type { DictationReservation, TranscriptionService } from "./transcription-service.js";
 
 /** What a recording captured. `interruption` is why it ended early, if it did. */
@@ -48,6 +50,8 @@ export type DictationControllerOptions = {
   now?: () => number;
   onChange?: (state: DictationState) => void;
   onAudio?: (chunk: Float32Array) => void;
+  /** Live hypothesis while the streaming model is decoding the take. */
+  onPartial?: (partial: PartialTranscript) => void;
   /** Without a filter, every chunk is transcribed. */
   createSpeechFilter?: CreateSpeechFilter;
 };
@@ -112,7 +116,9 @@ export class DictationController {
     const reservedAt = this.now();
     let reservation: DictationReservation;
     try {
-      reservation = this.service.reserveDictation(settings);
+      reservation = this.service.reserveDictation(settings, (partial) => {
+        try { this.options.onPartial?.(partial); } catch { /* Preview is presentation only. */ }
+      });
     } catch (cause) {
       this.readiness = "failed";
       this.setState({ phase: "error", stage: "model", cause });
@@ -292,7 +298,28 @@ export class DictationController {
       } else {
         stage = "transcription";
         logStep("transcribing", `${(pcm.length / CAPTURE_SAMPLE_RATE).toFixed(1)} s of audio`);
-        ({ text, warning } = await take.reservation.submit(pcm, take.abort.signal));
+        const finalModel = take.settings.finalModel;
+        let finalText: string | undefined;
+        if (finalModel) {
+          logStep("final model", finalModel.model);
+          try {
+            finalText = await transcribeWithFinalModel(finalModel, pcm, {
+              signal: take.abort.signal,
+              language: take.settings.transcriptionLanguage === "auto"
+                ? undefined
+                : take.settings.transcriptionLanguage,
+            });
+            take.reservation.cancel(); // Release the streaming preview model.
+          } catch (cause) {
+            if (this.disposed || this.take !== take || take.abort.signal.aborted) return undefined;
+            log.warn(`final model failed; falling back to local model: ${describeError(cause)}`);
+          }
+        }
+        if (finalText !== undefined) {
+          text = finalText;
+        } else {
+          ({ text, warning } = await take.reservation.submit(pcm, take.abort.signal));
+        }
       }
       if (this.disposed || this.take !== take || take.abort.signal.aborted) return undefined;
       const result = {

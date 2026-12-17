@@ -353,6 +353,7 @@ export async function showSettingsMenu(
         voiceActivityDetection: configured.voiceActivityDetection,
         longformChunking: configured.longformChunking,
         transcribeFileExposure: configured.transcribeFileExposure,
+        finalModel: configured.finalModel,
         postActivation: "stay",
         onPreferredLanguagesChange: async (preferredLanguages) => {
           if (languagesEqual(preferredLanguages, configured.preferredLanguages)) return;

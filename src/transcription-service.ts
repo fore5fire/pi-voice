@@ -19,6 +19,7 @@ import { describeError, log } from "./log.js";
 import type { TranscribeSettings } from "./settings.js";
 import type {
   DictationStream,
+  PartialTranscript,
   TranscribeCppBackend,
   TranscriptionOptions,
 } from "./transcription.js";
@@ -50,6 +51,8 @@ type TranscriptionJob = {
 type ReservationState = {
   settings: TranscribeSettings;
   policy: AutoLanguagePolicy;
+  onPartial?: (partial: PartialTranscript) => void;
+  lastPartialKey?: string;
   accepting: boolean;
   submitted: boolean;
   cancelled: boolean;
@@ -150,7 +153,10 @@ export class TranscriptionService {
     private readonly scoreClip?: ClipScorer,
   ) {}
 
-  reserveDictation(settings: TranscribeSettings): DictationReservation {
+  reserveDictation(
+    settings: TranscribeSettings,
+    onPartial?: (partial: PartialTranscript) => void,
+  ): DictationReservation {
     if (this.shuttingDown) throw new Error("Pi Voice is shutting down");
     if (this.reservation) throw new Error("A dictation reservation is already active");
 
@@ -158,6 +164,7 @@ export class TranscriptionService {
     const state: ReservationState = {
       settings,
       policy,
+      onPartial,
       accepting: true,
       submitted: false,
       cancelled: false,
@@ -315,6 +322,7 @@ export class TranscriptionService {
       const chunk = state.chunks.shift()!;
       try {
         await stream.feed(chunk.pcm, chunk.probs);
+        this.reportPartial(state);
       } catch (error) {
         state.streamError = error;
         state.chunks.length = 0;
@@ -322,6 +330,23 @@ export class TranscriptionService {
         this.resetStream(state);
         return;
       }
+    }
+  }
+
+  /** Emits a live hypothesis after a stream feed, when the backend has one. */
+  private reportPartial(state: ReservationState): void {
+    if (!state.onPartial || state.cancelled) return;
+    const partial = state.stream?.partialText?.();
+    if (!partial) return;
+    const text = partial.text.trim();
+    if (!text) return;
+    const key = `${partial.committed}\0${partial.tentative}`;
+    if (state.lastPartialKey === key) return;
+    state.lastPartialKey = key;
+    try {
+      state.onPartial({ text, committed: partial.committed, tentative: partial.tentative });
+    } catch {
+      // A preview renderer must never break the stream.
     }
   }
 

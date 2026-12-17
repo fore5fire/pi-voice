@@ -33,6 +33,10 @@ export type PiVoiceRuntime = {
   readonly service: TranscriptionService;
   requireConfiguredSettingsForTool(): Promise<TranscribeSettings>;
   toggleCapture(ctx: ExtensionContext): Promise<void>;
+  /** Starts recording only (hold-to-talk). No-op if already recording. */
+  startCapture(ctx: ExtensionContext): Promise<void>;
+  /** Stops recording only (hold-to-talk). No-op if not recording. */
+  stopCapture(ctx: ExtensionContext): Promise<void>;
   showSettings(ctx: ExtensionCommandContext): Promise<void>;
   replayOnboarding(ctx: ExtensionCommandContext): Promise<void>;
   /** Shows Ready for setup that a reload interrupted. */
@@ -153,6 +157,7 @@ export function createPiVoiceRuntime(
       voiceActivityDetection: previous.voiceActivityDetection,
       longformChunking: previous.longformChunking,
       transcribeFileExposure: previous.transcribeFileExposure,
+      finalModel: previous.finalModel,
       postActivation: "advance",
     });
     if (configured) rememberSettings(configured);
@@ -360,6 +365,7 @@ export function createPiVoiceRuntime(
       openCapture: openMicrophone,
       onAudio: (chunk) => meter.push(chunk),
       onChange: updateMeter,
+      onPartial: (partial) => meter.setPreview(partial.text),
       createSpeechFilter: (settings, onSpeech) => voiceActivity.createFilter(settings, onSpeech),
     });
     function updateMeter(): void {
@@ -398,14 +404,10 @@ export function createPiVoiceRuntime(
     }
   }
 
-  async function toggleCaptureTask(ctx: ExtensionContext): Promise<void> {
-    if (shuttingDown) return;
+  async function startCaptureTask(ctx: ExtensionContext): Promise<void> {
+    if (shuttingDown || recording) return;
     // A fresh action replaces the transient completion in the shared meter slot.
     cancelCompletionWidgetTimer();
-    if (recording) {
-      await stopAndTranscribe(ctx);
-      return;
-    }
 
     // First-press module loading and microphone initialization take a
     // noticeable moment; show feedback until the recording meter takes over.
@@ -432,6 +434,16 @@ export function createPiVoiceRuntime(
     if (!recording && !completionWidgetTimer) clearTranscribeWidget(ctx);
   }
 
+  async function toggleCaptureTask(ctx: ExtensionContext): Promise<void> {
+    if (shuttingDown) return;
+    cancelCompletionWidgetTimer();
+    if (recording) {
+      await stopAndTranscribe(ctx);
+      return;
+    }
+    await startCaptureTask(ctx);
+  }
+
   function runExclusive(
     ctx: ExtensionContext,
     task: () => Promise<void>,
@@ -450,6 +462,16 @@ export function createPiVoiceRuntime(
 
   async function toggleCapture(ctx: ExtensionContext): Promise<void> {
     await runExclusive(ctx, () => toggleCaptureTask(ctx));
+  }
+
+  async function startCapture(ctx: ExtensionContext): Promise<void> {
+    if (shuttingDown || recording) return;
+    await runExclusive(ctx, () => startCaptureTask(ctx));
+  }
+
+  async function stopCapture(ctx: ExtensionContext): Promise<void> {
+    if (shuttingDown || !recording) return;
+    await runExclusive(ctx, () => stopAndTranscribe(ctx));
   }
 
   async function showSettings(ctx: ExtensionCommandContext): Promise<void> {
@@ -512,6 +534,7 @@ export function createPiVoiceRuntime(
         ctx,
         settings?.shortcut ?? registeredShortcut,
         settings?.transcribeFileExposure,
+        settings?.finalModel,
       );
       if (!configured) return;
       rememberSettings(configured);
@@ -552,6 +575,8 @@ export function createPiVoiceRuntime(
     service: transcriptionService,
     requireConfiguredSettingsForTool,
     toggleCapture,
+    startCapture,
+    stopCapture,
     showSettings,
     replayOnboarding,
     showReadyAfterReload,
