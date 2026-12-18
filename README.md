@@ -44,7 +44,9 @@ The extension registers:
 
 ### Live preview
 
-While listening, streaming models (such as the default Parakeet Unified EN) show a dim live transcript below the recording meter widget. The final transcript is committed from the stream or batch path on release.
+While listening, streaming models (such as the default Parakeet Unified EN) insert a provisional transcript **inline in the prompt editor** at the cursor, updating as you speak. On release, the final transcript replaces the provisional text in place. If the editor is unavailable, it falls back to a dim preview below the recording meter widget.
+
+Press **Enter** while provisional text is showing and the submit is deferred until the final transcript lands, so a preview is never sent instead of the final text. **Esc** cancels as usual.
 
 ### High-quality final model
 
