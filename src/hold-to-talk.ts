@@ -19,6 +19,11 @@ import {
   isKittyProtocolActive,
   matchesKey,
 } from "@earendil-works/pi-tui";
+import {
+  isInlinePreviewActive,
+  queueSubmitForPreview,
+  setInlinePreviewEditor,
+} from "./inline-preview.js";
 
 const CONFIG_FILENAME = "hold-to-talk.json";
 const STATUS_KEY = "hold-to-talk";
@@ -244,11 +249,19 @@ export function registerHoldToTalk(
   }
 
   function wrapEditor(editor: Editor): void {
+    setInlinePreviewEditor(editor);
     const marked = editor as unknown as Record<PropertyKey, unknown>;
     if (marked[EDITOR_WRAPPED_MARK]) return;
 
     const original = editor.handleInput.bind(editor);
     editor.handleInput = (data: string) => {
+      if (isInlinePreviewActive()) {
+        // Keep provisional dictation stable; submit after the final text lands.
+        if (!isKeyRelease(data) && !isKeyRepeat(data) && matchesKey(data, "enter")) {
+          queueSubmitForPreview(() => original("\r"));
+        }
+        return;
+      }
       if (!enabled) {
         original(data);
         return;

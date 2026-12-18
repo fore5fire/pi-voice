@@ -11,6 +11,13 @@ import { isMacOSPermissionDenied } from "./audio-errors.js";
 import { logStep, watchEventLoop } from "./log.js";
 import { DictationController } from "./dictation-controller.js";
 import { disposeFinalModel } from "./final-model.js";
+import {
+  beginInlinePreview,
+  cancelInlinePreview,
+  finishInlinePreview,
+  takeQueuedSubmit,
+  updateInlinePreview,
+} from "./inline-preview.js";
 import { VoiceKeys } from "./keybindings.js";
 import { requestReadyAfterReload, takeReadyRequest } from "./ready-handoff.js";
 import type { TranscribeSettings } from "./settings.js";
@@ -287,6 +294,7 @@ export function createPiVoiceRuntime(
     recording = undefined;
     active.meter.stop();
     active.unwatch();
+    cancelInlinePreview();
     await active.dictation.dispose();
     if (dictation === active.dictation) dictation = undefined;
     clearKeyListener();
@@ -318,15 +326,20 @@ export function createPiVoiceRuntime(
       if (shuttingDown) return;
       if (result?.warning) ctx.ui.notify(result.warning, "warning");
       if (!result) {
+        cancelInlinePreview();
         await reportDictationError(ctx, active.dictation);
       } else if (result.text) {
         if (inputDuringTranscription !== undefined) {
+          cancelInlinePreview();
           ctx.ui.notify(
             `Transcription finished after a prompt was already sent, so it was not inserted: ${result.text}`,
             "info",
           );
-        } else {
+        } else if (!finishInlinePreview(result.text)) {
           ctx.ui.pasteToEditor(result.text);
+        } else {
+          const queued = takeQueuedSubmit();
+          if (queued) queued();
         }
         showTranscribeStatus(
           ctx,
@@ -343,12 +356,14 @@ export function createPiVoiceRuntime(
           ctx.ui.notify(`${(result.droppedFrames / CAPTURE_SAMPLE_RATE).toFixed(2)}s of audio was lost during recording`, "warning");
         }
       } else {
+        cancelInlinePreview();
         const stopped = result.interruption ? ` before the microphone stopped (${result.interruption.message})` : "";
         ctx.ui.notify(`No speech detected in ${result.speechSeconds.toFixed(1)}s of audio${stopped}`, "warning");
       }
     } finally {
       transcribing = false;
       inputDuringTranscription = undefined;
+      cancelInlinePreview();
       active.unwatch();
       await active.dictation.dispose();
       if (dictation === active.dictation) dictation = undefined;
@@ -380,12 +395,17 @@ export function createPiVoiceRuntime(
     const { RecordingMeter } = await loadVisualizer();
     if (shuttingDown) return;
     inputDuringTranscription = undefined;
+    const inlinePreview = beginInlinePreview();
     const meter = new RecordingMeter();
     const controller = new DictationController(transcriptionService, {
       openCapture: openMicrophone,
       onAudio: (chunk) => meter.push(chunk),
       onChange: updateMeter,
-      onPartial: (partial) => meter.setPreview(partial.text),
+      onPartial: (partial) => {
+        if (!inlinePreview || !updateInlinePreview(partial.text)) {
+          meter.setPreview(partial.text);
+        }
+      },
       createSpeechFilter: (settings, onSpeech) => voiceActivity.createFilter(settings, onSpeech),
     });
     function updateMeter(): void {
@@ -411,6 +431,7 @@ export function createPiVoiceRuntime(
       recording = { dictation: controller, meter, unwatch: watchEventLoop() };
       listenForKeys(ctx);
     } catch (error) {
+      cancelInlinePreview();
       recording?.unwatch();
       recording = undefined;
       meter.stop();
@@ -571,6 +592,7 @@ export function createPiVoiceRuntime(
 
   async function shutdown(ctx: ExtensionContext): Promise<void> {
     shuttingDown = true;
+    cancelInlinePreview();
     cancelCompletionWidgetTimer();
     const disposal = dictation?.dispose();
     recording?.meter.stop();
