@@ -1,9 +1,11 @@
 import type {
   BackendInfo,
   Capabilities,
+  FamilyExtension,
   LangIdResult,
   Session,
   Stream,
+  StreamOptions,
   TranscribeModel,
 } from "transcribe-cpp";
 import { convertChineseOutput, shouldConvertChinese } from "./chinese.js";
@@ -210,21 +212,38 @@ export class TranscribeCppBackend {
     validateLanguage(capabilities, options.language);
     if (!capabilities.supportsStreaming) return undefined;
 
-    const session = model.createSession();
-    try {
-      const stream = await session.stream({
-        timestamps: "none",
-        ...(options.language ? { language: options.language } : {}),
-      });
-      return new TranscribeCppDictationStream(
-        session,
-        stream,
-        options,
-      );
-    } catch (error) {
-      session.dispose();
-      throw error;
+    const base: StreamOptions = {
+      timestamps: "none",
+      ...(options.language ? { language: options.language } : {}),
+    };
+    // Parakeet models accept the buffered stream family. A 160 ms chunk with
+    // no right context updates the live preview ~6x more often than the
+    // default ~1 s cadence, while staying cheap enough for the live path.
+    const attempts: StreamOptions[] = [];
+    const lowLatency: FamilyExtension = {
+      kind: "parakeet_buffered",
+      chunkMs: 160,
+      rightMs: 0,
+    };
+    if (model.accepts(lowLatency)) attempts.push({ ...base, family: lowLatency });
+    attempts.push(base);
+
+    let lastError: unknown;
+    for (const streamOptions of attempts) {
+      const session = model.createSession();
+      try {
+        const stream = await session.stream(streamOptions);
+        return new TranscribeCppDictationStream(session, stream, options);
+      } catch (error) {
+        session.dispose();
+        lastError = error;
+        if (streamOptions.family) {
+          log.debug(`low-latency stream unavailable; retrying default: ${describeError(error)}`);
+          continue;
+        }
+      }
     }
+    throw lastError;
   }
 
   async transcribe(

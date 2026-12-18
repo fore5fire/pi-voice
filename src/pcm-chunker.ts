@@ -1,6 +1,8 @@
 import { CAPTURE_SAMPLE_RATE } from "./audio-constants.js";
 
-const STREAM_CHUNK_SAMPLES = CAPTURE_SAMPLE_RATE / 2;
+// 160 ms chunks keep the streaming preview responsive without making the
+// buffered Parakeet window re-decode too often.
+const STREAM_CHUNK_SAMPLES = Math.round(CAPTURE_SAMPLE_RATE * 0.16);
 
 /**
  * Coalesces recorder chunks into fresh Float32 PCM chunks without timers,

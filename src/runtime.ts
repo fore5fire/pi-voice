@@ -67,6 +67,8 @@ export function createPiVoiceRuntime(
   let shuttingDown = false;
   let stopListening: (() => void) | undefined;
   let completionWidgetTimer: ReturnType<typeof setTimeout> | undefined;
+  let transcribing = false;
+  let inputDuringTranscription: string | undefined;
   let settings: TranscribeSettings | undefined;
   let settingsLoaded = false;
   let settingsReadWarning: string | undefined;
@@ -217,6 +219,12 @@ export function createPiVoiceRuntime(
     return settings;
   }
 
+  pi.on("input", (event) => {
+    if ((recording || transcribing) && event.source === "interactive") {
+      inputDuringTranscription = event.text;
+    }
+  });
+
   function listenForKeys(ctx: ExtensionContext): void {
     stopListening?.();
     if (!ctx.hasUI) return;
@@ -303,6 +311,7 @@ export function createPiVoiceRuntime(
     const cancelKeys = new VoiceKeys(getKeybindings()).keyText("voice.dictation.cancel");
     showTranscribeStatus(ctx, "Transcribing…", { cancelKeys });
     let keepCompletionVisible = false;
+    transcribing = true;
     try {
       const result = await active.dictation.stop();
       if (shuttingDown) return;
@@ -310,7 +319,14 @@ export function createPiVoiceRuntime(
       if (!result) {
         await reportDictationError(ctx, active.dictation);
       } else if (result.text) {
-        ctx.ui.pasteToEditor(result.text);
+        if (inputDuringTranscription !== undefined) {
+          ctx.ui.notify(
+            `Transcription finished after a prompt was already sent, so it was not inserted: ${result.text}`,
+            "info",
+          );
+        } else {
+          ctx.ui.pasteToEditor(result.text);
+        }
         showTranscribeStatus(
           ctx,
           formatTranscriptionSummary(result.speechSeconds, result.transcribeSeconds),
@@ -330,6 +346,8 @@ export function createPiVoiceRuntime(
         ctx.ui.notify(`No speech detected in ${result.speechSeconds.toFixed(1)}s of audio${stopped}`, "warning");
       }
     } finally {
+      transcribing = false;
+      inputDuringTranscription = undefined;
       active.unwatch();
       await active.dictation.dispose();
       if (dictation === active.dictation) dictation = undefined;
@@ -360,6 +378,7 @@ export function createPiVoiceRuntime(
     }
     const { RecordingMeter } = await loadVisualizer();
     if (shuttingDown) return;
+    inputDuringTranscription = undefined;
     const meter = new RecordingMeter();
     const controller = new DictationController(transcriptionService, {
       openCapture: openMicrophone,

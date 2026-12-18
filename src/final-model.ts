@@ -57,10 +57,34 @@ export async function transcribeWithFinalModel(
   if (options.language) form.append("language", options.language);
 
   const url = `${settings.baseUrl.replace(/\/+$/, "")}/audio/transcriptions`;
-  const timeout = AbortSignal.timeout(settings.timeoutMs ?? 60_000);
+  const timeoutMs = settings.timeoutMs ?? 15_000;
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const requestAbort = new AbortController();
   const signal = options.signal
-    ? AbortSignal.any([options.signal, timeout])
-    : timeout;
+    ? AbortSignal.any([options.signal, requestAbort.signal, timeout])
+    : AbortSignal.any([requestAbort.signal, timeout]);
+
+  // Probe /health in parallel: if the endpoint is unreachable (for example a
+  // Tailscale relay outage) abort the upload quickly and let the local model
+  // fall back instead of waiting for undici's 10 s connect timeout.
+  let requestFinished = false;
+  try {
+    const healthUrl = new URL(url);
+    healthUrl.pathname = "/health";
+    healthUrl.search = "";
+    void fetch(healthUrl, { signal: AbortSignal.timeout(1_200) })
+      .then((response) => {
+        void response.body?.cancel?.().catch(() => undefined);
+        return true;
+      }, () => false)
+      .then((reachable) => {
+        if (!reachable && !requestFinished) {
+          requestAbort.abort(new Error("final model endpoint unreachable"));
+        }
+      });
+  } catch {
+    // A malformed base URL fails in the main fetch below.
+  }
 
   log.debug(`final model request: ${settings.model} at ${url}`);
   let response: Response;
@@ -71,12 +95,21 @@ export async function transcribeWithFinalModel(
       body: form,
       signal,
     });
+    requestFinished = true;
   } catch (error) {
+    requestFinished = true;
     if (options.signal?.aborted) throw error;
-    if (timeout.aborted) {
-      throw new Error(`final model timed out after ${settings.timeoutMs ?? 60_000} ms`);
+    if (requestAbort.signal.aborted) {
+      const reason = requestAbort.signal.reason;
+      throw reason instanceof Error ? reason : new Error("final model endpoint unreachable");
     }
-    throw error;
+    if (timeout.aborted) {
+      throw new Error(`final model timed out after ${timeoutMs} ms`);
+    }
+    const cause = (error as { cause?: unknown }).cause;
+    const detail = cause instanceof Error ? `: ${cause.message}` : "";
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${message}${detail}`);
   }
 
   if (!response.ok) {

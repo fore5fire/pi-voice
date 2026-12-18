@@ -314,10 +314,13 @@ test("audio that arrives while the microphone opens reaches the stream first, in
   await h.controller.start(settings);
   h.captures[0]!.feed(new Float32Array(8000).fill(0.3));
   const chunks = h.service.reservations[0]!.chunks;
-  assert.deepEqual(chunks.map((chunk) => [chunk.length, chunk[0], chunk[7999]]), [
-    [8000, Float32Array.of(0.1)[0], Float32Array.of(0.2)[0]],
-    [8000, Float32Array.of(0.3)[0], Float32Array.of(0.3)[0]],
+  assert.deepEqual(chunks.map((chunk) => chunk.length), [4000, 4000, 8000]);
+  assert.deepEqual(chunks.map((chunk) => chunk[0]), [
+    Float32Array.of(0.1)[0],
+    Float32Array.of(0.2)[0],
+    Float32Array.of(0.3)[0],
   ]);
+  assert.equal(chunks[2]![7999], Float32Array.of(0.3)[0]);
   await h.controller.dispose();
 });
 
