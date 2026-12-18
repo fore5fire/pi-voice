@@ -33,14 +33,22 @@ export type TranscriptionLanguage = string;
 export type TranscribeFileExposure = "direct" | "deferred";
 
 /** Optional slower, higher-quality final pass after the streaming preview. */
-export type FinalModelSettings = {
-  type: "openai-audio";
-  /** OpenAI-compatible base URL, e.g. https://host/v1 */
-  baseUrl: string;
-  model: string;
-  apiKey?: string;
-  timeoutMs?: number;
-};
+export type FinalModelSettings =
+  | {
+    type: "openai-audio";
+    /** OpenAI-compatible base URL, e.g. https://host/v1 */
+    baseUrl: string;
+    model: string;
+    apiKey?: string;
+    timeoutMs?: number;
+  }
+  | {
+    type: "catalog";
+    /** Catalog model id, e.g. whisper-large-v3-turbo */
+    id: string;
+    /** Local GGUF path for that catalog model */
+    path: string;
+  };
 
 export type TranscribeSettings = {
   version: 1;
@@ -136,7 +144,13 @@ export function transcriptionLanguageForModel(
 }
 
 function validateFinalModel(value: unknown): FinalModelSettings | undefined {
-  if (!isObject(value) || value.type !== "openai-audio") return undefined;
+  if (!isObject(value)) return undefined;
+  if (value.type === "catalog") {
+    if (typeof value.id !== "string" || !getCatalogModel(value.id)) return undefined;
+    if (typeof value.path !== "string" || !value.path.trim()) return undefined;
+    return { type: "catalog", id: value.id, path: value.path.trim() };
+  }
+  if (value.type !== "openai-audio") return undefined;
   if (typeof value.baseUrl !== "string" || !value.baseUrl.trim()) return undefined;
   if (typeof value.model !== "string" || !value.model.trim()) return undefined;
   const timeoutMs = typeof value.timeoutMs === "number" && Number.isFinite(value.timeoutMs) && value.timeoutMs > 0

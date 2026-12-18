@@ -48,18 +48,30 @@ While listening, streaming models (such as the default Parakeet Unified EN) show
 
 ### High-quality final model
 
-Add a `finalModel` block to `~/.pi/agent/pi-voice.json` to send the finished recording to a slower, higher-accuracy OpenAI-compatible audio transcription endpoint after the local streaming preview:
+Add a `finalModel` block to `~/.pi/agent/pi-voice.json` to run a slower, higher-accuracy model on the finished take after the local streaming preview.
+
+Local catalog model (fast on CPU/iGPU via transcribe-cpp, no network):
+
+```json
+"finalModel": {
+  "type": "catalog",
+  "id": "whisper-large-v3-turbo",
+  "path": "/home/bazzite/.cache/huggingface/hub/models--handy-computer--whisper-large-v3-turbo-gguf/snapshots/5eaf945c7978e564bae5b28a5b1639dd93c2bfb1/whisper-large-v3-turbo-Q8_0.gguf"
+}
+```
+
+Or a remote OpenAI-compatible endpoint (for example Speaches on a GPU):
 
 ```json
 "finalModel": {
   "type": "openai-audio",
   "baseUrl": "https://speaches.tail258d76.ts.net/v1",
   "model": "Systran/faster-whisper-large-v3",
-  "timeoutMs": 60000
+  "timeoutMs": 15000
 }
 ```
 
-`apiKey` is optional. The local streaming model still provides the live preview (and the fallback if the remote endpoint fails); the remote model provides the final text. The key is preserved when `/voice-settings` changes the local model.
+`apiKey` is optional. The local streaming model still provides the live preview (and the fallback if a remote endpoint fails); the final model provides the final text. `/health` is probed in parallel for remote endpoints so an unreachable endpoint falls back in ~1.2 s instead of waiting for the TCP timeout. The key is preserved when `/voice-settings` changes the streaming model.
 
 ## Upgrading from pi-transcribe
 

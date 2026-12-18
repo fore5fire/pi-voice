@@ -10,6 +10,7 @@ import { CAPTURE_SAMPLE_RATE } from "./audio-constants.js";
 import { isMacOSPermissionDenied } from "./audio-errors.js";
 import { logStep, watchEventLoop } from "./log.js";
 import { DictationController } from "./dictation-controller.js";
+import { disposeFinalModel } from "./final-model.js";
 import { VoiceKeys } from "./keybindings.js";
 import { requestReadyAfterReload, takeReadyRequest } from "./ready-handoff.js";
 import type { TranscribeSettings } from "./settings.js";
@@ -579,6 +580,7 @@ export function createPiVoiceRuntime(
       disposal,
       operation?.catch(() => undefined),
       transcriptionService.shutdown().catch(() => undefined),
+      disposeFinalModel(),
     ]);
     // After the dictation, so no recording still holds a VAD session.
     await voiceActivity.dispose().catch(() => undefined);

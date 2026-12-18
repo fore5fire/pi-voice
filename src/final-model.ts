@@ -1,6 +1,9 @@
 import { CAPTURE_SAMPLE_RATE } from "./audio-constants.js";
-import { log } from "./log.js";
+import { describeError, log } from "./log.js";
 import type { FinalModelSettings } from "./settings.js";
+import type { TranscribeCppBackend } from "./transcription.js";
+
+let localBackend: { path: string; backend: TranscribeCppBackend } | undefined;
 
 /** Encode 16 kHz mono float PCM as a 16-bit RIFF WAV buffer. */
 export function encodeWav(pcm: Float32Array, sampleRate = CAPTURE_SAMPLE_RATE): Uint8Array {
@@ -42,11 +45,43 @@ export type FinalTranscriptionOptions = {
  * Send a finished take to an OpenAI-compatible audio transcription endpoint
  * (for example Speaches running faster-whisper-large-v3 on a GPU).
  */
+async function transcribeWithCatalogModel(
+  settings: Extract<FinalModelSettings, { type: "catalog" }>,
+  pcm: Float32Array,
+  options: FinalTranscriptionOptions,
+): Promise<string> {
+  if (pcm.length === 0) return "";
+  options.signal?.throwIfAborted();
+  const { TranscribeCppBackend } = await import("./transcription.js");
+  if (!localBackend || localBackend.path !== settings.path) {
+    await localBackend?.backend.dispose().catch(() => undefined);
+    localBackend = { path: settings.path, backend: new TranscribeCppBackend(settings.path) };
+  }
+  await localBackend.backend.prepare();
+  options.signal?.throwIfAborted();
+  return localBackend.backend.transcribe(pcm, {
+    signal: options.signal,
+    language: options.language,
+  });
+}
+
+/** Releases the cached local high-quality model, if one was loaded. */
+export async function disposeFinalModel(): Promise<void> {
+  const current = localBackend;
+  localBackend = undefined;
+  await current?.backend.dispose().catch((error: unknown) => {
+    log.debug(`final model dispose failed: ${describeError(error)}`);
+  });
+}
+
 export async function transcribeWithFinalModel(
   settings: FinalModelSettings,
   pcm: Float32Array,
   options: FinalTranscriptionOptions = {},
 ): Promise<string> {
+  if (settings.type === "catalog") {
+    return transcribeWithCatalogModel(settings, pcm, options);
+  }
   if (pcm.length === 0) return "";
   options.signal?.throwIfAborted();
 

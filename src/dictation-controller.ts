@@ -301,7 +301,7 @@ export class DictationController {
         const finalModel = take.settings.finalModel;
         let finalText: string | undefined;
         if (finalModel) {
-          logStep("final model", finalModel.model);
+          logStep("final model", finalModel.type === "catalog" ? finalModel.id : finalModel.model);
           try {
             finalText = await transcribeWithFinalModel(finalModel, pcm, {
               signal: take.abort.signal,
